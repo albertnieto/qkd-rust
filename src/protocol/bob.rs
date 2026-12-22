@@ -8,6 +8,7 @@ use crate::bits::{pack, unpack};
 use crate::cascade::Client;
 use crate::error::Error;
 use crate::hash;
+use crate::ldpc;
 use zeroize::Zeroizing;
 
 /// Receiving side.
@@ -23,6 +24,7 @@ enum BobState {
     Hello,
     Sift,
     Proceed { raw: Zeroizing<Vec<u8>>, allowed: Allowed },
+    Syndrome { raw: Zeroizing<Vec<u8>>, allowed: Allowed },
     Correcting { client: Client, allowed: Allowed },
     Verify { raw: Zeroizing<Vec<u8>>, allowed: Allowed },
     Amplify { raw: Zeroizing<Vec<u8>>, allowed: Allowed },
@@ -64,6 +66,9 @@ impl Bob {
         }
         if theirs.protocol != self.cfg.protocol {
             return no("protocol");
+        }
+        if theirs.reconciliation != self.cfg.reconciliation {
+            return no("error correction method");
         }
         if theirs.source != self.cfg.source {
             return no("light source");
@@ -185,10 +190,23 @@ impl Bob {
                 // A failed test ends here; Alice gets the reason in an abort frame.
                 BobState::Proceed { raw, allowed: allowed? }
             }
-            (BobState::Proceed { raw, allowed }, Frame::Proceed) => {
-                let mut client = Client::new(raw.to_vec(), self.common.stats.qber, allowed.budget);
-                self.ask(&mut client)?;
-                BobState::Correcting { client, allowed }
+            (BobState::Proceed { raw, allowed }, Frame::Proceed) => match self.cfg.reconciliation {
+                Reconciliation::Cascade => {
+                    let mut client = Client::new(raw.to_vec(), self.common.stats.qber, allowed.budget);
+                    self.ask(&mut client)?;
+                    BobState::Correcting { client, allowed }
+                }
+                Reconciliation::Ldpc => BobState::Syndrome { raw, allowed },
+            },
+            (BobState::Syndrome { mut raw, allowed }, Frame::Syndrome { seed, bits }) => {
+                // The length is the one Bob computed, so the leak cannot grow.
+                let parities = unpack(&bits, allowed.budget).ok_or_else(|| bad("syndrome"))?;
+                let qber = self.common.stats.qber;
+                let flipped = ldpc::correct(&mut raw, &parities, seed, qber).ok_or(Error::CorrectionFailed)?;
+                self.common.stats.leaked = parities.len();
+                self.common.stats.corrected = flipped;
+                self.common.send(false, &Frame::Corrected)?;
+                BobState::Verify { raw, allowed }
             }
             (BobState::Correcting { mut client, allowed }, Frame::Parities { count, bits }) => {
                 let count = usize::try_from(count)

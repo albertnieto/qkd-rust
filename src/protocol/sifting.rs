@@ -1,10 +1,11 @@
 //! Sifting and parameter estimation, run by both sides on public numbers.
 
-use super::config::{Config, Protocol, Source, Stats};
+use super::config::{Config, Protocol, Reconciliation, Source, Stats};
 use crate::bits::{pack, unpack};
 use crate::cascade::ec_budget;
 use crate::decoy::{estimate, Counts};
 use crate::error::Error;
+use crate::ldpc;
 use crate::security::{exceeds, single_photon_length};
 
 /// The key and test positions after sifting.
@@ -105,7 +106,11 @@ pub(super) fn judge(
     let errors = alice.iter().zip(bob).filter(|(a, b)| a != b).count();
     stats.test_errors = errors;
     stats.qber = errors as f64 / k as f64;
-    let budget = cfg.fixed.map_or_else(|| ec_budget(n, k, stats.qber), |f| f.leak);
+    let budget = match (cfg.fixed, cfg.reconciliation) {
+        (Some(f), _) => f.leak,
+        (None, Reconciliation::Cascade) => ec_budget(n, k, stats.qber),
+        (None, Reconciliation::Ldpc) => ldpc::budget(n, k, stats.qber),
+    };
     stats.leak_budget = budget;
 
     let too_short = |l: usize| {

@@ -3,7 +3,7 @@
 use qkd_rust::decoy::Bound;
 use qkd_rust::error::Error;
 use qkd_rust::fixed::Fixed;
-use qkd_rust::protocol::{Alice, AliceData, Auth, Bob, BobData, Config, Outcome, Source};
+use qkd_rust::protocol::{Alice, AliceData, Auth, Bob, BobData, Config, Outcome, Reconciliation, Source};
 use qkd_rust::psk::Pool;
 use qkd_rust::sim::{simulate, simulate_bbm92, simulate_six_state, Link};
 use qkd_rust::transport::{run_alice, run_bob};
@@ -265,4 +265,35 @@ fn protocols_do_not_mix() {
         |_, _| {},
     );
     assert!(matches!(e, Err(Error::Incompatible(_))), "{:?}", e.err());
+}
+
+#[test]
+fn ldpc_gives_the_same_key_in_one_message() {
+    for cfg in [Config::single(), Config::decoy()] {
+        let cfg = Config {
+            reconciliation: Reconciliation::Ldpc,
+            ..cfg
+        };
+        let pulses = if cfg.source == Source::Single { 150_000 } else { 1 << 22 };
+        let mut frames = 0;
+        let r = run(
+            cfg.clone(),
+            cfg.clone(),
+            data(&cfg, pulses, &Link::default()),
+            pools(),
+            |_, _| frames += 1,
+        )
+        .unwrap();
+        same_key(&r);
+        assert!(r.1.stats.corrected > 0);
+        assert_eq!(r.0.stats.leaked, r.0.stats.leak_budget);
+        assert!(frames < 20, "{frames}");
+    }
+    let ldpc = Config {
+        reconciliation: Reconciliation::Ldpc,
+        ..Config::single()
+    };
+    let d = data(&ldpc, 100_000, &Link::default());
+    let e = run(ldpc, Config::single(), d, pools(), |_, _| {});
+    assert!(matches!(e, Err(Error::Incompatible(_))));
 }

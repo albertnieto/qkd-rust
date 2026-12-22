@@ -43,6 +43,7 @@ pub mod error;
 pub mod fixed;
 pub mod hash;
 pub mod interval;
+pub mod ldpc;
 pub mod protocol;
 pub mod psk;
 pub mod random;

@@ -28,6 +28,11 @@ pub(super) enum Frame {
     },
     TestBits(Vec<u8>),
     Proceed,
+    /// LDPC: Alice's parities.
+    Syndrome {
+        seed: [u8; 32],
+        bits: Vec<u8>,
+    },
     Ask(Request),
     Parities {
         count: u64,

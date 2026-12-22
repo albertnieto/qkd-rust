@@ -42,6 +42,17 @@ impl Protocol {
     }
 }
 
+/// How Bob's errors are corrected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Reconciliation {
+    /// Many short questions and answers; reveals few bits.
+    #[default]
+    Cascade,
+    /// One message of parities (see [`crate::ldpc`]); reveals more bits and
+    /// fails in a few sessions out of a hundred.
+    Ldpc,
+}
+
 /// The light source.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Source {
@@ -65,6 +76,9 @@ pub struct Config {
     /// The protocol.
     #[serde(default)]
     pub protocol: Protocol,
+    /// Error correction method.
+    #[serde(default)]
+    pub reconciliation: Reconciliation,
     /// Light source.
     pub source: Source,
     /// Security parameters.
@@ -86,6 +100,7 @@ impl Config {
     pub fn single() -> Config {
         Config {
             protocol: Protocol::Bb84,
+            reconciliation: Reconciliation::Cascade,
             source: Source::Single,
             security: Security::SINGLE,
             bound: Bound::Conservative,

@@ -8,6 +8,7 @@ use crate::bits::{pack, unpack};
 use crate::cascade::Server;
 use crate::error::Error;
 use crate::hash;
+use crate::ldpc;
 use crate::random::Rng;
 use zeroize::Zeroizing;
 
@@ -29,7 +30,9 @@ enum AliceState {
         intensity: Vec<u8>,
     },
     Correcting {
-        server: Server,
+        /// `None` for LDPC, which asks no questions.
+        server: Option<Server>,
+        raw: Zeroizing<Vec<u8>>,
         allowed: Allowed,
     },
     Verifying {
@@ -192,12 +195,33 @@ impl Alice {
                 let min = self.common.min_key_bits();
                 let allowed = judge(&self.cfg, &mut self.common.stats, &intensity, &test, &bob, min)?;
                 self.common.send(true, &Frame::Proceed)?;
-                AliceState::Correcting {
-                    server: Server::new(raw.to_vec(), allowed.budget),
-                    allowed,
-                }
+                let server = match self.cfg.reconciliation {
+                    Reconciliation::Cascade => Some(Server::new(raw.to_vec(), allowed.budget)),
+                    Reconciliation::Ldpc => {
+                        let mut seed = [0; 32];
+                        seed.copy_from_slice(&Rng::default().bytes(32));
+                        let parities = ldpc::syndrome(&raw, allowed.budget, seed)
+                            .ok_or_else(|| Error::NotEnoughKey("too few key bits to correct".into()))?;
+                        self.common.send(
+                            true,
+                            &Frame::Syndrome {
+                                seed,
+                                bits: pack(&parities),
+                            },
+                        )?;
+                        None
+                    }
+                };
+                AliceState::Correcting { server, raw, allowed }
             }
-            (AliceState::Correcting { mut server, allowed }, Frame::Ask(request)) => {
+            (
+                AliceState::Correcting {
+                    server: Some(mut server),
+                    raw,
+                    allowed,
+                },
+                Frame::Ask(request),
+            ) => {
                 let parities = server.answer(&request)?;
                 self.common.send(
                     true,
@@ -206,11 +230,14 @@ impl Alice {
                         bits: pack(&parities),
                     },
                 )?;
-                AliceState::Correcting { server, allowed }
+                AliceState::Correcting {
+                    server: Some(server),
+                    raw,
+                    allowed,
+                }
             }
-            (AliceState::Correcting { server, allowed }, Frame::Corrected) => {
-                self.common.stats.leaked = server.revealed;
-                let raw = Zeroizing::new(server.bits().to_vec());
+            (AliceState::Correcting { server, raw, allowed }, Frame::Corrected) => {
+                self.common.stats.leaked = server.map_or(allowed.budget, |s| s.revealed);
                 let t = self.cfg.security.verify_bits();
                 let seed = Rng::default().bits(hash::seed_len(raw.len(), t));
                 let check = hash::toeplitz(&seed, &raw, t).ok_or_else(|| bad("key check size"))?;
