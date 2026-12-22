@@ -135,6 +135,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "qkd-cli"
+version = "0.1.0"
+dependencies = [
+ "qkd-rust",
+]
+
+[[package]]
 name = "qkd-ffi"
 version = "0.1.0"
 dependencies = [
