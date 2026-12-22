@@ -27,6 +27,12 @@ real data.** Please report problems in a GitHub issue.
 - **BBM92 and six-state** have no decoy states and have had even less testing
   than BB84.
 
+## MDI-QKD
+
+`qkd_rust::mdi` is only a model and an estimate. It makes no key. The estimate
+was derived by the author of qp2p-go, is not a published bound and has had no
+review. Do not treat its numbers as a security claim.
+
 ## Open points
 
 - The default mode picks the key length from the observed data (variable
