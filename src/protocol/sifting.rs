@@ -1,6 +1,7 @@
 //! Sifting and parameter estimation, run by both sides on public numbers.
 
-use super::config::{Config, Source, Stats};
+use super::config::{Config, Protocol, Source, Stats};
+use crate::bits::{pack, unpack};
 use crate::cascade::ec_budget;
 use crate::decoy::{estimate, Counts};
 use crate::error::Error;
@@ -10,19 +11,22 @@ use crate::security::{exceeds, single_photon_length};
 pub(super) struct Sifted {
     pub(super) key: Vec<usize>,
     pub(super) test: Vec<usize>,
+    /// Matching third-basis positions (six-state).
+    pub(super) check: Vec<usize>,
 }
 
 pub(super) fn sift(alice_bases: &[u8], bob_bases: &[u8], detected: &[u8]) -> Sifted {
     let mut s = Sifted {
         key: Vec::new(),
         test: Vec::new(),
+        check: Vec::new(),
     };
     for i in 0..detected.len() {
         if detected[i] == 1 && alice_bases[i] == bob_bases[i] {
-            if alice_bases[i] == 0 {
-                s.key.push(i);
-            } else {
-                s.test.push(i);
+            match alice_bases[i] {
+                0 => s.key.push(i),
+                1 => s.test.push(i),
+                _ => s.check.push(i),
             }
         }
     }
@@ -49,11 +53,15 @@ pub(super) fn ones(bits: &[u8]) -> usize {
 /// basis. This rejects a difference of more than 7 standard errors. It is a
 /// monitor, not a proof: a smaller bias stays hidden.
 pub(super) fn detector_symmetric(detected: &[u8], bases: &[u8]) -> bool {
-    let (mut n, mut d) = ([0f64; 2], [0f64; 2]);
+    let (mut n, mut d) = ([0f64; 3], [0f64; 3]);
     for (&det, &b) in detected.iter().zip(bases) {
         n[usize::from(b)] += 1.0;
         d[usize::from(b)] += f64::from(det);
     }
+    (1..3).all(|b| same_rate([n[0], n[b]], [d[0], d[b]]))
+}
+
+fn same_rate(n: [f64; 2], d: [f64; 2]) -> bool {
     if n[0] < 100.0 || n[1] < 100.0 {
         return true;
     }
@@ -81,6 +89,19 @@ pub(super) fn judge(
     min_bits: usize,
 ) -> Result<Allowed, Error> {
     let (n, k) = (stats.key_bits, stats.test_bits);
+    // The test bits come first, then the third-basis bits.
+    let (alice, check_a) = alice.split_at(k);
+    let (bob, check_b) = bob.split_at(k);
+    stats.check_bits = check_a.len();
+    stats.check_errors = check_a.iter().zip(check_b).filter(|(a, b)| a != b).count();
+    if cfg.protocol == Protocol::SixState {
+        if stats.check_bits == 0 {
+            return Err(Error::NotEnoughKey("no third-basis bits".into()));
+        }
+        if exceeds(stats.check_errors, stats.check_bits, cfg.security.max_qber) {
+            return Err(Error::Eavesdropper);
+        }
+    }
     let errors = alice.iter().zip(bob).filter(|(a, b)| a != b).count();
     stats.test_errors = errors;
     stats.qber = errors as f64 / k as f64;
@@ -142,4 +163,21 @@ pub(super) fn judge(
 
 pub(super) fn check_bits(v: &[u8], limit: u8) -> bool {
     v.iter().all(|&x| x < limit)
+}
+
+/// Two-basis choices take one bit each; three bases take one byte each.
+pub(super) fn pack_bases(bases: &[u8], protocol: Protocol) -> Vec<u8> {
+    if protocol.bases() == 2 {
+        pack(bases)
+    } else {
+        bases.to_vec()
+    }
+}
+
+pub(super) fn unpack_bases(data: &[u8], n: usize, protocol: Protocol) -> Option<Vec<u8>> {
+    if protocol.bases() == 2 {
+        unpack(data, n)
+    } else {
+        (data.len() == n && check_bits(data, 3)).then(|| data.to_vec())
+    }
 }

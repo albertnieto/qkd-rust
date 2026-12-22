@@ -99,11 +99,42 @@ pub unsafe extern "C" fn qkd_alice_new(
             let data = AliceData {
                 bits: slice(bits, pulses, MAX_PULSES)?.to_vec(),
                 bases: slice(bases, pulses, MAX_PULSES)?.to_vec(),
+                detected: Vec::new(),
                 intensities: if intensities.is_null() {
                     Vec::new()
                 } else {
                     slice(intensities, pulses, MAX_PULSES)?.to_vec()
                 },
+            };
+            Ok(Party::Alice(Box::new(Alice::new(cfg, auth(pool_path)?, data)?)))
+        }
+    })
+}
+
+/// See `qkd.h`.
+///
+/// # Safety
+/// Pointers must be valid for the given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn qkd_alice_new_bbm92(
+    config_json: *const u8,
+    config_len: usize,
+    pool_path: *const c_char,
+    detected: *const u8,
+    bases: *const u8,
+    bits: *const u8,
+    slots: usize,
+    err: *mut Buf,
+) -> *mut Party {
+    create(err, || {
+        // SAFETY: forwarded from this function's contract.
+        unsafe {
+            let cfg = config(slice(config_json, config_len, MAX_FRAME)?)?;
+            let data = AliceData {
+                bits: slice(bits, slots, MAX_PULSES)?.to_vec(),
+                bases: slice(bases, slots, MAX_PULSES)?.to_vec(),
+                detected: slice(detected, slots, MAX_PULSES)?.to_vec(),
+                intensities: Vec::new(),
             };
             Ok(Party::Alice(Box::new(Alice::new(cfg, auth(pool_path)?, data)?)))
         }
@@ -209,7 +240,7 @@ fn stats(o: &Outcome) -> Vec<u8> {
         "pulses": s.pulses, "detected": s.detected, "key_bits": s.key_bits, "test_bits": s.test_bits,
         "test_errors": s.test_errors, "qber": s.qber, "single_photons": s.single_photons,
         "phase_error": s.phase_error, "leak_budget": s.leak_budget, "leaked": s.leaked,
-        "corrected": s.corrected, "secret_bits": s.secret_bits, "authenticated": s.authenticated,
+        "corrected": s.corrected, "check_bits": s.check_bits, "check_errors": s.check_errors, "secret_bits": s.secret_bits, "authenticated": s.authenticated,
     })
     .to_string()
     .into_bytes()

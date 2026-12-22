@@ -43,7 +43,7 @@ impl Bob {
             || data.bases.len() != n
             || data.bits.len() != n
             || !check_bits(&data.detected, 2)
-            || !check_bits(&data.bases, 2)
+            || !check_bits(&data.bases, cfg.protocol.bases())
             || !check_bits(&data.bits, 2)
         {
             return Err(Error::Invalid("Bob's measurement data".into()));
@@ -61,6 +61,9 @@ impl Bob {
         let no = |s: &str| Err(Error::Incompatible(s.into()));
         if theirs.check().is_err() {
             return no("Alice's settings are not valid");
+        }
+        if theirs.protocol != self.cfg.protocol {
+            return no("protocol");
         }
         if theirs.source != self.cfg.source {
             return no("light source");
@@ -101,7 +104,7 @@ impl Bob {
                 let detect = Frame::Detect {
                     slots: self.data.detected.len() as u64,
                     detected: pack(&self.data.detected),
-                    bases: pack(&self.data.bases),
+                    bases: pack_bases(&self.data.bases, self.cfg.protocol),
                 };
                 self.common.send(false, &detect)?;
                 if !detector_symmetric(&self.data.detected, &self.data.bases) {
@@ -115,6 +118,7 @@ impl Bob {
                 BobState::Sift,
                 Frame::Sift {
                     bases,
+                    detected: alice_detected,
                     intensities,
                     key_mask,
                     test_mask,
@@ -122,8 +126,18 @@ impl Bob {
                 },
             ) => {
                 let n = self.data.detected.len();
-                let detected = &self.data.detected;
-                let alice_bases = unpack(&bases, n).ok_or_else(|| bad("bases"))?;
+                let alice_bases = unpack_bases(&bases, n, self.cfg.protocol).ok_or_else(|| bad("bases"))?;
+                let mut coincidences = self.data.detected.clone();
+                if self.cfg.protocol == Protocol::Bbm92 {
+                    let theirs = unpack(&alice_detected, n).ok_or_else(|| bad("Alice's detections"))?;
+                    if !detector_symmetric(&theirs, &alice_bases) {
+                        return Err(Error::DetectorMismatch);
+                    }
+                    coincidences.iter_mut().zip(&theirs).for_each(|(c, a)| *c &= a);
+                } else if !alice_detected.is_empty() {
+                    return Err(bad("unexpected detections"));
+                }
+                let detected = &coincidences;
                 let mut s = sift(&alice_bases, &self.data.bases, detected);
                 if self.cfg.key_block > 0 || self.cfg.test_block > 0 {
                     let km = unpack(&key_mask, s.key.len()).ok_or_else(|| bad("key sample"))?;
@@ -134,6 +148,7 @@ impl Bob {
                     s = Sifted {
                         key: apply(&s.key, &km),
                         test: apply(&s.test, &tm),
+                        check: s.check,
                     };
                 } else if !key_mask.is_empty() || !test_mask.is_empty() {
                     return Err(bad("unexpected sample"));
@@ -155,8 +170,9 @@ impl Bob {
                 } else if !intensities.is_empty() {
                     return Err(bad("unexpected intensities"));
                 }
-                let alice = unpack(&test_bits, s.test.len()).ok_or_else(|| bad("test bits"))?;
-                let mine = pick(&self.data.bits, &s.test);
+                let alice = unpack(&test_bits, s.test.len() + s.check.len()).ok_or_else(|| bad("test bits"))?;
+                let mut mine = pick(&self.data.bits, &s.test);
+                mine.extend(pick(&self.data.bits, &s.check));
                 let stats = &mut self.common.stats;
                 stats.pulses = n;
                 stats.detected = ones(detected);

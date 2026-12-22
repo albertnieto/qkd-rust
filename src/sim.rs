@@ -49,6 +49,29 @@ fn poisson_table(mu: f64) -> Vec<f64> {
     table
 }
 
+fn transmittance(km: f64, loss_db_per_km: f64) -> f64 {
+    10f64.powf(-loss_db_per_km * km / 10.0)
+}
+
+/// One measurement of a single photon that carries `bit`: whether a detector
+/// clicked and the bit read. Two clicks give a random bit.
+fn detect(rng: &mut Rng, arrive: f64, bit: u8, dark_count: f64) -> (u8, u8) {
+    let mut click = [false; 2];
+    if rng.bernoulli(arrive) {
+        click[usize::from(bit)] = true;
+    }
+    for c in &mut click {
+        if rng.bernoulli(dark_count) {
+            *c = true;
+        }
+    }
+    match click {
+        [false, false] => (0, 0),
+        [true, true] => (1, (rng.word() & 1) as u8),
+        [_, one] => (1, u8::from(one)),
+    }
+}
+
 /// Sends `pulses` pulses and measures them. The test basis is picked with
 /// probability `test_prob` by each side.
 pub fn simulate(
@@ -59,11 +82,12 @@ pub fn simulate(
     link: &Link,
 ) -> (AliceData, BobData) {
     let mut rng = Rng::default();
-    let transmission = 10f64.powf(-link.loss_db_per_km * link.distance_km / 10.0);
+    let transmission = transmittance(link.distance_km, link.loss_db_per_km);
     let tables = decoy.mu.map(poisson_table);
     let mut a = AliceData {
         bits: rng.bits(pulses),
         bases: Vec::with_capacity(pulses),
+        detected: Vec::new(),
         intensities: Vec::new(),
     };
     let mut b = BobData {
@@ -109,6 +133,65 @@ pub fn simulate(
                 u8::from(click[1])
             };
         }
+    }
+    (a, b)
+}
+
+/// Six-state: each side picks X with probability `test_prob`, Y with the same
+/// probability and Z (the key basis) otherwise. Ideal single photons.
+pub fn simulate_six_state(pulses: usize, test_prob: f64, link: &Link) -> (AliceData, BobData) {
+    let mut rng = Rng::default();
+    let arrive = transmittance(link.distance_km, link.loss_db_per_km) * link.efficiency;
+    let basis = |rng: &mut Rng| {
+        if rng.bernoulli(2.0 * test_prob) {
+            1 + (rng.word() & 1) as u8
+        } else {
+            0
+        }
+    };
+    let mut a = AliceData::default();
+    a.bits = rng.bits(pulses);
+    let mut b = BobData::default();
+    for i in 0..pulses {
+        let (x, y) = (basis(&mut rng), basis(&mut rng));
+        a.bases.push(x);
+        b.bases.push(y);
+        let sent = if x == y {
+            a.bits[i] ^ u8::from(rng.bernoulli(link.noise))
+        } else {
+            (rng.word() & 1) as u8
+        };
+        let (detected, bit) = detect(&mut rng, arrive, sent, link.dark_count);
+        b.detected.push(detected);
+        b.bits.push(bit);
+    }
+    (a, b)
+}
+
+/// BBM92: a source halfway between the two sides sends `pairs` entangled pairs.
+/// Each arm has half the fibre; the noise applies once per pair.
+pub fn simulate_bbm92(pairs: usize, test_prob: f64, link: &Link) -> (AliceData, BobData) {
+    let mut rng = Rng::default();
+    let arrive = transmittance(link.distance_km / 2.0, link.loss_db_per_km) * link.efficiency;
+    let mut a = AliceData::default();
+    let mut b = BobData::default();
+    for _ in 0..pairs {
+        let x = u8::from(rng.bernoulli(test_prob));
+        let y = u8::from(rng.bernoulli(test_prob));
+        let bit = (rng.word() & 1) as u8;
+        let other = if x == y {
+            bit ^ u8::from(rng.bernoulli(link.noise))
+        } else {
+            (rng.word() & 1) as u8
+        };
+        let (da, ka) = detect(&mut rng, arrive, bit, link.dark_count);
+        let (db, kb) = detect(&mut rng, arrive, other, link.dark_count);
+        a.bases.push(x);
+        a.detected.push(da);
+        a.bits.push(ka);
+        b.bases.push(y);
+        b.detected.push(db);
+        b.bits.push(kb);
     }
     (a, b)
 }

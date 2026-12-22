@@ -55,12 +55,17 @@ impl Alice {
             Source::Single => data.intensities.is_empty(),
             Source::Decoy => data.intensities.len() == n && check_bits(&data.intensities, 3),
         };
+        let detected_ok = match cfg.protocol {
+            Protocol::Bbm92 => data.detected.len() == n && check_bits(&data.detected, 2),
+            _ => data.detected.is_empty(),
+        };
         if n == 0
+            || !detected_ok
             || n > MAX_PULSES
             || data.bases.len() != n
             || !intensities_ok
             || !check_bits(&data.bits, 2)
-            || !check_bits(&data.bases, 2)
+            || !check_bits(&data.bases, cfg.protocol.bases())
         {
             return Err(Error::Invalid("Alice's pulse data".into()));
         }
@@ -111,11 +116,24 @@ impl Alice {
                     return Err(bad("detection report has the wrong size"));
                 }
                 let detected = unpack(&detected, n).ok_or_else(|| bad("detections"))?;
-                let bob_bases = unpack(&bases, n).ok_or_else(|| bad("bases"))?;
+                let bob_bases = unpack_bases(&bases, n, self.cfg.protocol).ok_or_else(|| bad("bases"))?;
                 if !detector_symmetric(&detected, &bob_bases) {
                     return Err(Error::DetectorMismatch);
                 }
-                let mut s = sift(&self.data.bases, &bob_bases, &detected);
+                if !check_bits(&bob_bases, self.cfg.protocol.bases()) {
+                    return Err(bad("bases"));
+                }
+                let mut coincidences = detected.clone();
+                if self.cfg.protocol == Protocol::Bbm92 {
+                    if !detector_symmetric(&self.data.detected, &self.data.bases) {
+                        return Err(Error::DetectorMismatch);
+                    }
+                    coincidences
+                        .iter_mut()
+                        .zip(&self.data.detected)
+                        .for_each(|(c, a)| *c &= a);
+                }
+                let mut s = sift(&self.data.bases, &bob_bases, &coincidences);
                 let (mut key_mask, mut test_mask) = (Vec::new(), Vec::new());
                 if self.cfg.key_block > 0 || self.cfg.test_block > 0 {
                     if s.key.len() < self.cfg.key_block || s.test.len() < self.cfg.test_block {
@@ -131,6 +149,7 @@ impl Alice {
                     s = Sifted {
                         key: apply(&s.key, &km),
                         test: apply(&s.test, &tm),
+                        check: s.check,
                     };
                     (key_mask, test_mask) = (pack(&km), pack(&tm));
                 }
@@ -147,13 +166,15 @@ impl Alice {
                     chosen = s.key.iter().chain(&s.test).map(|&i| self.data.intensities[i]).collect();
                 }
                 let stats = &mut self.common.stats;
-                stats.detected = ones(&detected);
+                stats.detected = ones(&coincidences);
                 stats.key_bits = s.key.len();
                 stats.test_bits = s.test.len();
-                let test = pick(&self.data.bits, &s.test);
+                let mut test = pick(&self.data.bits, &s.test);
+                test.extend(pick(&self.data.bits, &s.check));
                 let raw = Zeroizing::new(pick(&self.data.bits, &s.key));
                 let sifted = Frame::Sift {
-                    bases: pack(&self.data.bases),
+                    bases: pack_bases(&self.data.bases, self.cfg.protocol),
+                    detected: pack(&self.data.detected),
                     intensities,
                     key_mask,
                     test_mask,

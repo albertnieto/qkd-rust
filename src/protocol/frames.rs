@@ -19,6 +19,8 @@ pub(super) enum Frame {
     },
     Sift {
         bases: Vec<u8>,
+        /// Alice's detections (BBM92), else empty.
+        detected: Vec<u8>,
         intensities: Vec<u8>,
         key_mask: Vec<u8>,
         test_mask: Vec<u8>,

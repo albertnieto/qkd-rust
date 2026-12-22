@@ -9,13 +9,38 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 /// Version of the frames. Both sides must use the same.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Pre-shared key bytes one session uses (and puts back).
 pub const AUTH_BYTES: usize = 48;
 /// Most pulses in one session.
 pub const MAX_PULSES: usize = 1 << 25;
 /// Largest frame accepted.
 pub const MAX_FRAME: usize = 1 << 26;
+
+/// Which protocol runs. All three share the same post-processing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Protocol {
+    /// Alice prepares, Bob measures, two bases.
+    #[default]
+    Bb84,
+    /// Like BB84 with a third basis (Y, index 2) used as an extra error check.
+    /// The key length formula is BB84's: this library does not claim the longer
+    /// key that a full six-state analysis allows.
+    SixState,
+    /// A source sends entangled pairs and both sides measure. The source need
+    /// not be trusted.
+    Bbm92,
+}
+
+impl Protocol {
+    /// Number of measurement bases.
+    pub fn bases(self) -> u8 {
+        match self {
+            Protocol::SixState => 3,
+            _ => 2,
+        }
+    }
+}
 
 /// The light source.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,6 +62,9 @@ pub enum Auth {
 /// Settings. Alice's are sent to Bob, who refuses weaker security.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Config {
+    /// The protocol.
+    #[serde(default)]
+    pub protocol: Protocol,
     /// Light source.
     pub source: Source,
     /// Security parameters.
@@ -57,6 +85,7 @@ impl Config {
     /// Ideal single photons, all detections used.
     pub fn single() -> Config {
         Config {
+            protocol: Protocol::Bb84,
             source: Source::Single,
             security: Security::SINGLE,
             bound: Bound::Conservative,
@@ -64,6 +93,22 @@ impl Config {
             key_block: 0,
             test_block: 0,
             fixed: None,
+        }
+    }
+
+    /// Six-state with ideal single photons.
+    pub fn six_state() -> Config {
+        Config {
+            protocol: Protocol::SixState,
+            ..Config::single()
+        }
+    }
+
+    /// BBM92 with an entangled pair source.
+    pub fn bbm92() -> Config {
+        Config {
+            protocol: Protocol::Bbm92,
+            ..Config::single()
         }
     }
 
@@ -85,6 +130,9 @@ impl Config {
         }
         if self.key_block > MAX_PULSES || self.test_block > MAX_PULSES {
             return bad("sample sizes too large");
+        }
+        if self.protocol != Protocol::Bb84 && self.source != Source::Single {
+            return bad("decoy states are only supported for BB84");
         }
         if self.source == Source::Decoy {
             if !self.decoy.valid() {
@@ -116,13 +164,15 @@ impl Config {
     }
 }
 
-/// What Alice sent, one entry per pulse.
+/// What Alice sent (BB84, six-state) or measured (BBM92), one entry per slot.
 #[derive(Clone, Default)]
 pub struct AliceData {
     /// Bit values.
     pub bits: Vec<u8>,
-    /// 0 = key basis, 1 = test basis.
+    /// 0 = key basis, 1 = test basis, 2 = second test basis (six-state).
     pub bases: Vec<u8>,
+    /// BBM92 only: 1 if Alice's detector clicked. Empty otherwise.
+    pub detected: Vec<u8>,
     /// Intensity index 0..3 (decoy), empty for single photons.
     pub intensities: Vec<u8>,
 }
@@ -132,7 +182,7 @@ pub struct AliceData {
 pub struct BobData {
     /// 1 if a detector clicked.
     pub detected: Vec<u8>,
-    /// Bob's basis, 0 = key, 1 = test.
+    /// Bob's basis, 0 = key, 1 = test, 2 = second test (six-state).
     pub bases: Vec<u8>,
     /// Measured bit (ignored where nothing was detected).
     pub bits: Vec<u8>,
@@ -153,6 +203,10 @@ pub struct Stats {
     pub test_errors: usize,
     /// Test error rate.
     pub qber: f64,
+    /// Bits compared in the third basis (six-state).
+    pub check_bits: usize,
+    /// Errors among them.
+    pub check_errors: usize,
     /// Lower bound on single-photon key bits (decoy).
     pub single_photons: f64,
     /// Upper bound on their phase error rate (decoy).

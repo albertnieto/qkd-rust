@@ -5,7 +5,7 @@ use qkd_rust::error::Error;
 use qkd_rust::fixed::Fixed;
 use qkd_rust::protocol::{Alice, AliceData, Auth, Bob, BobData, Config, Outcome, Source};
 use qkd_rust::psk::Pool;
-use qkd_rust::sim::{simulate, Link};
+use qkd_rust::sim::{simulate, simulate_bbm92, simulate_six_state, Link};
 use qkd_rust::transport::{run_alice, run_bob};
 use std::net::{TcpListener, TcpStream};
 
@@ -213,4 +213,56 @@ fn pool_is_refilled_and_can_be_saved() {
         (pool.id(), pool.position(), before)
     );
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn six_state_gives_the_same_key_and_checks_the_third_basis() {
+    let cfg = Config::six_state();
+    let d = simulate_six_state(250_000, 0.2, &Link::default());
+    let r = run(cfg.clone(), cfg.clone(), d, pools(), |_, _| {}).unwrap();
+    same_key(&r);
+    assert!(r.0.stats.check_bits > 0);
+
+    // Errors in the Y basis alone must stop the session.
+    let (a, mut b) = simulate_six_state(250_000, 0.2, &Link::default());
+    for i in 0..b.bits.len() {
+        if b.bases[i] == 2 && i % 4 == 0 {
+            b.bits[i] ^= 1;
+        }
+    }
+    let e = run(cfg.clone(), cfg.clone(), (a, b), pools(), |_, _| {});
+    assert_eq!(e.err(), Some(Error::Eavesdropper));
+}
+
+#[test]
+fn bbm92_gives_the_same_key() {
+    let cfg = Config::bbm92();
+    let d = simulate_bbm92(300_000, 0.3, &Link::default());
+    let r = run(cfg.clone(), cfg.clone(), d, pools(), |_, _| {}).unwrap();
+    same_key(&r);
+    assert!(r.0.stats.detected < 300_000);
+}
+
+#[test]
+fn protocols_do_not_mix() {
+    let d = simulate_six_state(50_000, 0.2, &Link::default());
+    let e = run(
+        Config::six_state(),
+        Config::single(),
+        (d.0.clone(), Default::default()),
+        pools(),
+        |_, _| {},
+    );
+    assert!(e.is_err());
+    let d = simulate_bbm92(50_000, 0.3, &Link::default());
+    let e = run(Config::single(), Config::single(), d, pools(), |_, _| {});
+    assert!(matches!(e, Err(Error::Invalid(_))), "{:?}", e.err());
+    let e = run(
+        Config::bbm92(),
+        Config::single(),
+        simulate_bbm92(50_000, 0.3, &Link::default()),
+        pools(),
+        |_, _| {},
+    );
+    assert!(matches!(e, Err(Error::Incompatible(_))), "{:?}", e.err());
 }
