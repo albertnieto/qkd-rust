@@ -1,0 +1,22 @@
+[package]
+name = "qkd-rust"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.86"
+description = "Decoy-state BB84 post-processing with finite-key bounds, as a transport-independent library"
+license = "Apache-2.0"
+repository = "https://github.com/albertnieto/qkd-rust"
+keywords = ["qkd", "bb84", "quantum", "cryptography"]
+categories = ["cryptography"]
+
+[dependencies]
+getrandom = "0.3"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+rand_chacha = "0.9"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.dev]
+opt-level = 2

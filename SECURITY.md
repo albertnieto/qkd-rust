@@ -1,0 +1,29 @@
+# Security
+
+**Status: not reviewed by anyone outside the project. Do not use it to protect
+real data.** Please report problems in a GitHub issue.
+
+## What must be true for a key to be secret
+
+| Assumption | If it fails |
+| --- | --- |
+| The two key pool files were shared in a safe way and each byte is used once | An attacker can pretend to be the other side |
+| Single mode: every pulse has one photon. Decoy mode: phase-randomised laser pulses with exactly the announced intensities | The bound is wrong |
+| Bob's detection probability does not depend on his basis | The bound is wrong. The library only notices a large bias |
+| No other device flaws (blinding, timing, Trojan horse) | An attacker can read or control the key. Software cannot fix this |
+| The operating system's randomness is good | All secrets can be guessed |
+| The finite-key theorems are right and apply to this code | The key length is wrong |
+
+## Open points
+
+- The default mode picks the key length from the observed data (variable
+  length). Fixed-length proofs do not cover that (arXiv:2405.16578).
+- The sharp bound (arXiv:2410.04095) was checked numerically in qp2p-go, not
+  re-derived.
+- `Bound::Paper` is not a true bound (arXiv:2502.10340). Use it only to compare.
+- The Hoeffding terms use the counts observed in the random sample.
+- The interval arithmetic assumes IEEE 754 `f64` with rounding to nearest.
+- The simulator draws Poisson photon numbers with an error of about 1e-15. It
+  is a simulator; real hardware replaces it.
+- Secrets are not erased from memory after use.
+- `handle` expects frames in order. It does not limit how long a session takes.
