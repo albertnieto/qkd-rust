@@ -1,0 +1,21 @@
+[package]
+name = "qkd-python"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.86"
+description = "Python bindings for qkd-rust"
+license = "Apache-2.0"
+publish = false
+
+# Its own workspace: building it needs Python, the library does not.
+[workspace]
+
+[lib]
+name = "qkd_rust_python"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+pyo3 = "0.30.1"
+qkd-rust = { path = ".." }
