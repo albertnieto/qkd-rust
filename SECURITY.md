@@ -25,5 +25,7 @@ real data.** Please report problems in a GitHub issue.
 - The interval arithmetic assumes IEEE 754 `f64` with rounding to nearest.
 - The simulator draws Poisson photon numbers with an error of about 1e-15. It
   is a simulator; real hardware replaces it.
-- Secrets are not erased from memory after use.
+- The library erases keys and raw key bits from its own memory after use. This
+  is best effort: it cannot erase copies made by the caller, the operating
+  system (swap) or the compiler.
 - `handle` expects frames in order. It does not limit how long a session takes.
