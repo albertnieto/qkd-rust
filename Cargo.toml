@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "cli", "ffi"]
+members = [".", "cli", "ffi", "kme"]
 
 [package]
 name = "qkd-rust"

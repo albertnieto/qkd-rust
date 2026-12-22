@@ -23,6 +23,8 @@ Options for run and sweep (defaults in brackets):
   --efficiency P      detector efficiency                [1]
   --dark P            dark counts per detector and slot  [0]
   --ldpc              one-message error correction instead of Cascade
+Options for run:
+  --key-out FILE      add the key to FILE.a and FILE.b (for trying qkd-kme)
 Options for sweep:
   --from D --to D --step D   distances in km             [0 100 10]
 Options for mdi:
@@ -153,10 +155,28 @@ impl Setup {
     }
 }
 
+/// Appends to a file that only its owner may read.
+fn append_secret(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(path)?, bytes)
+}
+
 fn run(mut args: Args) -> Result<(), String> {
+    let key_out: String = args.value("--key-out", String::new())?;
     let setup = Setup::parse(&mut args)?;
     args.done()?;
     let (alice, bob) = setup.run().map_err(|e| format!("no key: {e}"))?;
+    if !key_out.is_empty() {
+        for (side, outcome) in [("a", &alice), ("b", &bob)] {
+            append_secret(&format!("{key_out}.{side}"), &outcome.key).map_err(|e| e.to_string())?;
+        }
+    }
     let s = &bob.stats;
     println!("pulses:           {}", s.pulses);
     println!("detected:         {}", s.detected);
