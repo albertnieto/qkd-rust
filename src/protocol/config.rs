@@ -49,7 +49,7 @@ pub enum Reconciliation {
     #[default]
     Cascade,
     /// One message of parities (see [`crate::ldpc`]); reveals more bits and
-    /// fails in a few sessions out of a hundred.
+    /// can rarely fail to decode.
     Ldpc,
 }
 

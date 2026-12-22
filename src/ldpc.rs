@@ -8,15 +8,16 @@
 //!
 //! It takes one message where [`crate::cascade`] takes many, and reveals more
 //! bits. The codes are random graphs made from a public seed, not optimised
-//! codes from the literature. In measurements, decoding failed in 0 to 7
-//! sessions out of 100, usually at most 2.
+//! codes from the literature. In the `failure_rates` measurement (error rates
+//! up to 10%, up to 200000 bits, 100 tries each) decoding failed once in 3000
+//! tries.
 
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 /// Most bits in one block; a longer key is cut into blocks.
-pub const BLOCK: usize = 1 << 14;
-const ITERATIONS: usize = 200;
+pub const BLOCK: usize = 1 << 16;
+const ITERATIONS: usize = 500;
 
 /// The parity bits for `n` key bits, when `qber` was seen on `tested` test
 /// bits. Uses public data only.
@@ -31,7 +32,7 @@ pub fn budget(n: usize, tested: usize, qber: f64) -> usize {
     let block = n.min(BLOCK) as f64;
     // The overhead over the Shannon limit n·h, found by measurement (see the
     // `failure_rates` test). It grows for short blocks and for very few errors.
-    let factor = 1.2 + 0.025 / h + 4.0 / block.sqrt();
+    let factor = 1.26 + 0.03 / h + 4.0 / block.sqrt();
     ((n as f64 * h * factor).ceil() as usize + 64).min(n)
 }
 
@@ -51,7 +52,7 @@ struct Code {
 }
 
 impl Code {
-    /// `n` variables and `m` checks: some variables of degree 2 and 10, the
+    /// `n` variables and `m` checks: some variables of degree 2 and 8, the
     /// rest of degree 3, with the check degrees as equal as possible.
     fn new(n: usize, m: usize, seed: [u8; 32], block: u64) -> Code {
         let mut rng = ChaCha8Rng::from_seed(seed);
@@ -60,7 +61,7 @@ impl Code {
         // cycles among themselves (the main cause of decoding failures).
         let two = (n / 5).min(m / 2);
         let ten = n / 10;
-        let degree = |v: usize| if v < two + ten { 10 } else { 3 };
+        let degree = |v: usize| if v < two + ten { 8 } else { 3 };
         let mut sockets = Vec::with_capacity(4 * n);
         for v in two..n {
             for _ in 0..degree(v).min(m) {
@@ -144,7 +145,7 @@ impl Code {
                 }
                 for e in range {
                     let v = self.vars[e] as usize;
-                    let size = 0.8 * if e == at { second } else { low }.min(30.0);
+                    let size = 0.875 * if e == at { second } else { low }.min(30.0);
                     let out = if negative ^ (total[v] < 0.0) { -size } else { size };
                     sent[e] = out;
                     total[v] += out;
@@ -254,7 +255,7 @@ mod tests {
     #[test]
     #[ignore = "slow measurement"]
     fn failure_rates() {
-        for n in [1_000, 5_000, 20_000, BLOCK] {
+        for n in [1_000, 5_000, 20_000, BLOCK, 200_000] {
             for q in [0.005, 0.01, 0.03, 0.05, 0.08, 0.1] {
                 let fails = (0..100).filter(|_| !attempt(n, q)).count();
                 println!(

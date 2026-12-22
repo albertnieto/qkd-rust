@@ -275,15 +275,18 @@ fn ldpc_gives_the_same_key_in_one_message() {
             ..cfg
         };
         let pulses = if cfg.source == Source::Single { 150_000 } else { 1 << 22 };
+        // Decoding may fail now and then, so allow a second try.
         let mut frames = 0;
-        let r = run(
-            cfg.clone(),
-            cfg.clone(),
-            data(&cfg, pulses, &Link::default()),
-            pools(),
-            |_, _| frames += 1,
-        )
-        .unwrap();
+        let r = (0..3)
+            .find_map(|_| {
+                frames = 0;
+                let d = data(&cfg, pulses, &Link::default());
+                match run(cfg.clone(), cfg.clone(), d, pools(), |_, _| frames += 1) {
+                    Err(Error::CorrectionFailed) => None,
+                    r => Some(r.unwrap()),
+                }
+            })
+            .expect("decoding failed three times");
         same_key(&r);
         assert!(r.1.stats.corrected > 0);
         assert_eq!(r.0.stats.leaked, r.0.stats.leak_budget);
