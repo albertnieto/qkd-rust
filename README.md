@@ -42,6 +42,12 @@ let outcome = run_alice(&mut alice, &mut tcp_stream)?;
 Without a connection helper, call `Alice::start`, then pass every received
 message to `handle` and send what it returns.
 
+## Use from other languages
+
+`ffi/` builds a C library (`cargo build --release -p qkd-ffi`), with the header
+in `ffi/include/qkd.h`. [qp2p-go](https://github.com/albertnieto/qp2p-go) uses
+it from Go.
+
 ## Help wanted
 
 Open questions where an expert's answer would matter most:

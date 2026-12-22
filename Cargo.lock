@@ -90,6 +90,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qkd-ffi"
+version = "0.1.0"
+dependencies = [
+ "qkd-rust",
+ "serde_json",
+]
+
+[[package]]
 name = "qkd-rust"
 version = "0.1.0"
 dependencies = [
