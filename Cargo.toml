@@ -1,11 +1,11 @@
 [workspace]
-members = [".", "ffi"]
+members = [".", "cli", "ffi", "kme"]
 
 [package]
 name = "qkd-rust"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.86"
+rust-version = "1.88"
 description = "Decoy-state BB84 post-processing with finite-key bounds, as a transport-independent library"
 license = "Apache-2.0"
 repository = "https://github.com/albertnieto/qkd-rust"
@@ -14,9 +14,13 @@ categories = ["cryptography"]
 
 [dependencies]
 getrandom = "0.3"
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rand_chacha = "0.9"
 serde = { version = "1", features = ["derive"] }
+zeroize = "1"
 
 [dev-dependencies]
 serde_json = "1"

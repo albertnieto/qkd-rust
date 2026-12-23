@@ -10,3 +10,18 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: cargo fmt --check --manifest-path python/Cargo.toml
+      - run: cargo clippy --manifest-path python/Cargo.toml -- -D warnings
+      - run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install maturin pytest
+          maturin develop --release -m python/Cargo.toml
+          python -m pytest -q python/tests

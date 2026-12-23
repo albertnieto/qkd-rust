@@ -91,6 +91,12 @@ fn parity(bits: &[u8], idx: &[u32]) -> u8 {
     idx.iter().fold(0, |p, &i| p ^ bits[i as usize])
 }
 
+impl Drop for Server {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.bits);
+    }
+}
+
 /// Alice's side: answers parity questions within the budget.
 pub struct Server {
     bits: Vec<u8>,
@@ -170,6 +176,12 @@ struct Search {
 enum Waiting {
     Pass(Layout),
     Ranges(Vec<usize>),
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.bits);
+    }
 }
 
 /// Bob's side: corrects his bits to match Alice's.

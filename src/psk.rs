@@ -6,8 +6,15 @@ use crate::error::Error;
 use crate::random::Rng;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: &[u8; 8] = b"QKDPSK1\n";
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.material.zeroize();
+    }
+}
 
 /// A pool of shared secret bytes.
 #[derive(Clone)]
@@ -34,7 +41,7 @@ impl Pool {
 
     /// Reads a pool file; later changes are written back to it.
     pub fn load(path: &Path) -> Result<Pool, Error> {
-        let data = std::fs::read(path)?;
+        let data = Zeroizing::new(std::fs::read(path)?);
         if data.len() < 32 || &data[..8] != MAGIC {
             return Err(Error::Io("not a pre-shared key file".into()));
         }
@@ -108,7 +115,9 @@ impl Pool {
             .filter(|e| *e <= self.material.len())
             .ok_or_else(exhausted)?;
         let out = self.material[skip..end].to_vec();
-        self.material.drain(..end);
+        let rest = self.material[end..].to_vec();
+        self.material.zeroize();
+        self.material = rest;
         self.used = at + n as u64;
         self.save()?;
         Ok(out)
@@ -116,7 +125,12 @@ impl Pool {
 
     /// Adds new secret bytes and saves.
     pub fn append(&mut self, b: &[u8]) -> Result<(), Error> {
-        self.material.extend_from_slice(b);
+        // Copy by hand: growing in place could leave the old bytes in memory.
+        let mut grown = Vec::with_capacity(self.material.len() + b.len());
+        grown.extend_from_slice(&self.material);
+        grown.extend_from_slice(b);
+        self.material.zeroize();
+        self.material = grown;
         self.save()
     }
 }

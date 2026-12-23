@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "qkd-rust"
+version = "0.1.0"
+description = "BB84, BBM92 and six-state post-processing. Not reviewed: do not protect real data with it."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "qkd_rust"

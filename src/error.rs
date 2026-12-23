@@ -15,6 +15,8 @@ pub enum Error {
     NotEnoughKey(String),
     /// Bob's detection rate depends on his basis.
     DetectorMismatch,
+    /// LDPC decoding found no solution.
+    CorrectionFailed,
     /// The corrected keys differ.
     KeyMismatch,
     /// The public messages were changed or came from someone else.
@@ -35,6 +37,7 @@ impl fmt::Display for Error {
             Error::Eavesdropper => write!(f, "error rate too high: possible eavesdropper"),
             Error::NotEnoughKey(s) => write!(f, "not enough secret key: {s}"),
             Error::DetectorMismatch => write!(f, "detection rate depends on the basis"),
+            Error::CorrectionFailed => write!(f, "error correction failed"),
             Error::KeyMismatch => write!(f, "corrected keys differ"),
             Error::AuthFailed => write!(f, "authentication failed"),
             Error::Protocol(s) => write!(f, "protocol error: {s}"),

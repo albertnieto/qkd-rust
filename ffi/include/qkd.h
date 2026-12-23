@@ -20,6 +20,10 @@ typedef struct {
 qkd_party *qkd_alice_new(const uint8_t *config_json, size_t config_len, const char *pool_path,
                          const uint8_t *bits, const uint8_t *bases, const uint8_t *intensities,
                          size_t pulses, qkd_buf *err);
+/* Alice's side of BBM92, where both sides measure. */
+qkd_party *qkd_alice_new_bbm92(const uint8_t *config_json, size_t config_len, const char *pool_path,
+                               const uint8_t *detected, const uint8_t *bases, const uint8_t *bits,
+                               size_t slots, qkd_buf *err);
 qkd_party *qkd_bob_new(const uint8_t *config_json, size_t config_len, const char *pool_path,
                        const uint8_t *detected, const uint8_t *bases, const uint8_t *bits,
                        size_t slots, qkd_buf *err);

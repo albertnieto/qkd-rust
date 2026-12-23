@@ -6,6 +6,12 @@ pub struct Rng {
     pos: usize,
 }
 
+impl Drop for Rng {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.buf);
+    }
+}
+
 impl Default for Rng {
     fn default() -> Self {
         Rng {
